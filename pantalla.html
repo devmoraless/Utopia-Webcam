@@ -75,11 +75,6 @@
     text-shadow: .9vh .9vh 0 var(--amarillo), 1.8vh 1.8vh 0 rgba(125,60,152,.25); transition: transform .25s;
   }
   .num.pulso { transform: scale(1.1); }
-  .hoy {
-    margin-top: 3.2vh; display: inline-block; padding: 1.2vh 2.6vw; border-radius: 1.6vh; background: #fff;
-    border: .4vh dashed var(--turquesa); font-size: 2.8vh; font-weight: 800;
-  }
-  .hoy b { color: var(--turquesa); font-size: 4vh; }
 
   footer { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 2vw; }
   .invita {
@@ -191,10 +186,9 @@
   </section>
 
   <section class="panel">
-    <div class="pre">Ahora somos</div>
-    <div class="num" id="ahora">0</div>
-    <div class="post" id="post">personas en la Utopía</div>
-    <div class="hoy">Hoy nos han visitado <b id="hoy">0</b></div>
+    <div class="pre">Hoy nos han visitado</div>
+    <div class="num" id="hoy">0</div>
+    <div class="post" id="post">personas</div>
   </section>
 </main>
 
@@ -214,7 +208,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let ultimo = 0, primera = true, ahoraPrev = 0, vozOn = false, audioAct = null, globoT = null;
+let ultimo = 0, primera = true, hoyPrev = 0, vozOn = false, audioAct = null, globoT = null;
 const COLORES = ["#e4007c", "#7d3c98", "#1fa3dc", "#00a99d", "#7bb32e", "#f6b40e"];
 
 function bandera(color, i) {
@@ -332,9 +326,8 @@ async function actualizar() {
     const e = await (await fetch("/estado", { cache: "no-store" })).json();
     $("hora").textContent = e.hora;
     const m = (e.lugar || "").match(/UTOPÍA\s+(.+)$/i); if (m) $("sub").textContent = m[1].toUpperCase();
-    $("post").textContent = e.ahora === 1 ? "persona en la Utopía" : "personas en la Utopía";
-    if (e.ahora !== ahoraPrev) { animarNumero($("ahora"), ahoraPrev, e.ahora); ahoraPrev = e.ahora; }
-    $("hoy").textContent = e.hoy.toLocaleString("es-MX");
+    $("post").textContent = e.hoy === 1 ? "persona" : "personas";
+    if (e.hoy !== hoyPrev) { animarNumero($("hoy"), hoyPrev, e.hoy); hoyPrev = e.hoy; }
     $("cam").innerHTML = e.camara_ok ? "" : '<span class="alerta">● cámara desconectada</span>';
     const ev = e.evento;
     if (ev && ev.id !== ultimo) {

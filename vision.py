@@ -165,20 +165,29 @@ class Vision(object):
                     x, y = float(xyn[i][j][0]), float(xyn[i][j][1])
                     if (cf is None or cf[i][j] > 0.4) and (x > 0 or y > 0):
                         kp[nombre] = (x, y)
-            brazos = []
-            if "left_shoulder" in kp and "right_shoulder" in kp:
-                ancho = abs(kp["left_shoulder"][0] - kp["right_shoulder"][0])
-                for lado in ("left", "right"):
-                    if lado + "_wrist" in kp:
-                        brazos.append((kp[lado + "_wrist"], kp[lado + "_shoulder"], ancho))
+            # brazos para el saludo: más permisivo que kp (de cerca un hombro se corta y la mano que
+            # se agita sale borrosa → confianza baja). Si falta un hombro, la escala sale de la caja.
+            pt = {}
+            if xyn is not None:
+                for nombre, j in KP.items():
+                    x, y = float(xyn[i][j][0]), float(xyn[i][j][1])
+                    c = 1.0 if cf is None else float(cf[i][j])
+                    if c > (0.25 if "wrist" in nombre else 0.3) and (x > 0 or y > 0):
+                        pt[nombre] = (x, y)
+            if "left_shoulder" in pt and "right_shoulder" in pt:
+                ancho = abs(pt["left_shoulder"][0] - pt["right_shoulder"][0])
+            else:
+                ancho = 0.5 * (x2 - x1)
+            brazos = [(pt[lado + "_wrist"], pt[lado + "_shoulder"], max(ancho, 0.5 * (x2 - x1) * 0.6), lado)
+                      for lado in ("left", "right") if lado + "_wrist" in pt and lado + "_shoulder" in pt]
             # centro de la caja: estable aunque no se vean los hombros
             personas.append({"id": tid, "c": ((x1 + x2) / 2, (y1 + y2) / 2), "kp": kp,
                              "brazos": brazos, "caja": (x1, y1, x2, y2), "conf": confs[i]})
             self.etiquetas.append(((x1, y1, x2, y2), tid))
         return True, personas
 
-    def mostrar(self, contador, texto):
-        """Ventana de debug (solo con --ver). Dibuja cajas, IDs y la línea; no guarda nada."""
+    def mostrar(self, texto, personas=None):
+        """Ventana de debug (solo con --debug): cajas con el ID de ByteTrack y la persona. No guarda nada."""
         import cv2
         if self.ultimo is None:
             return
@@ -186,15 +195,11 @@ class Vision(object):
         h, w = img.shape[:2]
         for (x1, y1, x2, y2), tid in self.etiquetas:
             p1, p2 = (int(x1 * w), int(y1 * h)), (int(x2 * w), int(y2 * h))
-            cv2.rectangle(img, p1, p2, (80, 200, 60), 2)
-            cv2.putText(img, "persona {}".format(tid), (p1[0] + 4, max(p1[1] + 22, 22)),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (80, 200, 60), 2)
-        if contador.eje == "x":
-            p = int(contador.pos * w)
-            cv2.line(img, (p, 0), (p, h), (0, 220, 255), 2)
-        else:
-            p = int(contador.pos * h)
-            cv2.line(img, (0, p), (w, p), (0, 220, 255), 2)
+            pid = (personas or {}).get(tid)
+            color = (80, 200, 60) if pid else (0, 200, 255)
+            cv2.rectangle(img, p1, p2, color, 2)
+            etiqueta = "persona {}".format(pid) if pid else "id {} (viendo...)".format(tid)
+            cv2.putText(img, etiqueta, (p1[0] + 4, max(p1[1] + 22, 22)), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
         cv2.putText(img, texto, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 4)
         cv2.putText(img, texto, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
         cv2.imshow("Utopia - debug (no se graba)", img)

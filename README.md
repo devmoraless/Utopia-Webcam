@@ -1,10 +1,10 @@
 # La Utopía que te habla — UTOPÍA Cuauhtlán
 
-Pantalla interactiva para la inauguración: cuenta cuántas personas hay y les da la bienvenida con voz. Si alguien **saluda con la mano**, el ajolote le regresa el saludo; si alguien **hace un corazón con los brazos** (manos juntas arriba de la cabeza), el ajolote forma un corazón con sus manitas y suben corazones por la pantalla.
-Conteo **anónimo**: no se guardan cuadros, video ni rostros; solo contadores. No se usa reconocimiento facial. Para no contar dos veces a quien sale y regresa, se recuerda por 10 minutos una "huella" de su **apariencia** (ropa y silueta: 512 números, solo en memoria, nunca en disco). El video solo se ve con `--debug` y tampoco se graba.
+Pantalla interactiva para la inauguración: cuenta cuántas **personas distintas** han visitado la Utopía en el día ("Hoy nos han visitado N") y les da la bienvenida con voz. Si alguien **saluda con la mano**, el ajolote le regresa el saludo; si alguien **hace un corazón con los brazos** (manos juntas arriba de la cabeza), el ajolote forma un corazón con sus manitas y suben corazones por la pantalla.
+Conteo **anónimo**: no se guardan cuadros, video ni rostros; solo contadores. No se usa reconocimiento facial. Para no contar dos veces a quien sale y regresa, se recuerda por 2 horas una "huella" de su **apariencia** (ropa y silueta: 512 números, solo en memoria, nunca en disco). El video solo se ve con `--debug` y tampoco se graba.
 
 ```
-Logitech → Jetson Orin Nano (YOLO11n-pose en TensorRT + ByteTrack: cuenta entradas/salidas por una línea, detecta saludos, sirve la pantalla)
+Logitech → Jetson Orin Nano (YOLO11n-pose en TensorRT + ByteTrack + apariencia: cuenta visitantes distintos del día, detecta saludos, sirve la pantalla)
                 └→ ElevenLabs (voz)   └→ Claude (bienvenidas variadas, opcional)
 Laptop/TV → navegador en pantalla completa con la pantalla
 ```
@@ -13,7 +13,7 @@ Laptop/TV → navegador en pantalla completa con la pantalla
 | Archivo | Qué hace |
 |---|---|
 | `contador.py` | Programa principal: conteo, saludos, servidor de la pantalla |
-| `vision.py` | Cámara + YOLO11n-pose (TensorRT FP16) + ByteTrack + conteo por línea virtual |
+| `vision.py` | Cámara + YOLO11n-pose (TensorRT FP16) + ByteTrack (y el conteo por línea, que se usa en la evaluación) |
 | `bytetrack_utopia.yaml` | Ajustes de ByteTrack (cuánto aguanta un ID cuando alguien queda tapado) |
 | `gestos.py` | Detección del saludo y del corazón (y el rastreador del modo simulación) |
 | `voz.py` | Voz de ElevenLabs con caché y frases pregrabadas de respaldo |
@@ -22,7 +22,7 @@ Laptop/TV → navegador en pantalla completa con la pantalla
 | `assets/ajolote3d.js` | Ajolote en 3D (respira, parpadea, mece branquias, mira alrededor, brinca y saluda) |
 | `assets/three.module.min.js` | Librería 3D incluida: funciona sin internet |
 | `test_gestos.py` | Pruebas de los detectores de saludo y corazón |
-| `test_vision.py` | Pruebas del conteo por línea (sin cámara) |
+| `test_vision.py` | Pruebas del conteo por línea de la evaluación (sin cámara) |
 | `reid.py` | Re-identificación por apariencia (OSNet en TensorRT) y memoria de quién salió |
 | `test_reid.py` | Pruebas de la memoria de apariencia (sin cámara) |
 | `evaluar.py` | Evalúa detección, IDs y conteo con videos anotados de MOTChallenge |
@@ -96,22 +96,28 @@ export ELEVENLABS_API_KEY=... ELEVENLABS_VOICE_ID=...
 ```
 Debe decir `Modelo: .../modelos/yolo11n-pose-960.engine` y `Pantalla: http://localhost:8080`.
 
-**e) Colocar la línea** con la ventana de debug (cajas, IDs y la línea amarilla; **no se graba nada**):
+**e) Revisar el encuadre** con la ventana de debug (cajas con "persona N"; **no se graba nada**). La cámara debe ver a la gente al menos de la cintura para arriba, con las manos, para que funcionen el saludo y el corazón:
 `~/utopia-env/bin/python contador.py --camara 0 --debug`
 
 ### Cómo cuenta
 - La cámara captura a 1280×720 y **YOLO11n-pose** (TensorRT FP16, entrada 960) detecta solo personas, con sus muñecas y hombros para el saludo y el corazón.
 - **ByteTrack** (`bytetrack_utopia.yaml`) le da a cada persona un ID que se mantiene mientras camina. Recibe también las detecciones débiles (desde 0.1) para no soltar a quien gira o queda medio tapado.
-- Cada ID que **cruza la línea virtual** hacia adentro suma 1 (y dispara la misma bienvenida que la tecla **L**); hacia afuera resta 1. **Aforo = `--inicial` + entradas − salidas.**
-- El cruce se **confirma en el tiempo**: queda pendiente al pasar la línea y cuenta cuando la persona se aleja `--margen` o sigue del otro lado unos cuadros. Si regresa, se cancela; así quien está parado encima de la línea no suma y resta mil veces.
-- **Quien sale y regresa** (dentro de 10 min, `--recordar`) no cuenta como visitante nuevo: el aforo sí sube (volvió a entrar), pero "Hoy nos han visitado" no y no se repite la bienvenida. Se reconoce por **apariencia** (OSNet: ropa y silueta), no por la cara. Si no se alcanza a reconocer en 3 s, cuenta como nuevo.
-- `/estado` también da `unicos` (personas distintas) y `regresos` (cuántas veces se reconoció a alguien que volvió).
+- La cámara está en un cuarto de una Utopía muy grande, así que no se mide el aforo: se cuentan **personas distintas del día**. La pantalla muestra un solo número, **"Hoy nos han visitado N"**, y se reinicia a medianoche.
+- Cada persona nueva suma 1 y recibe la bienvenida (el mismo evento que la tecla **L**). **Quien sale y regresa** en las siguientes 2 horas (`--recordar 120`) no vuelve a contar.
+- Se reconoce por **apariencia** (OSNet: ropa y silueta), no por la cara. Cada ID de ByteTrack junta ~15 recortes buenos (~1 s) y se compara con quienes ya se vieron: si se parece ≥ `--parecido` (0.80) y claramente más que al segundo candidato, es la misma persona.
+- Se aceptan recortes cortados arriba o abajo (de cerca pasa siempre); solo se descartan los cortados por los lados, los tapados por otra persona y los de baja confianza.
+- De cada persona se guardan **varias vistas** (frente, lado, espaldas) para reconocerla aunque regrese en otra postura. También se compara con las pistas que se acaban de perder, porque ByteTrack suele cambiar el ID justo ahí.
+- Un ID que dura menos de ~2 s y no se parece a nadie se ignora (suele ser alguien ya contado al que se le cambió el ID).
+- Probado en el cuarto: antes contaba 10 veces a la misma persona que entraba y salía 10 veces; con estos cambios, 1 o 2.
+- En la consola cada decisión dice con quién se comparó y qué tan parecido salió (`[nueva]`, `[regresó]`, `[ignorado]`), para ajustar `--parecido` con datos del lugar.
+- `/estado` da `hoy` (visitantes del día), `regresos` (veces que se reconoció a alguien que volvió) y `ahora` (gente en cuadro, solo para invitar a saludar).
+- **Saludo:** una muñeca a la altura del hombro o más arriba que va de lado a lado. Basta con ver un hombro y aguanta cuadros con la mano borrosa. El ajolote responde "¡Hola! Me alegra verte por aquí."
 - Velocidad medida en la Orin Nano: modelo + ByteTrack ≈ **41 ms por cuadro** (960) o 26 ms (640); la apariencia agrega ~10 ms. La app va a 15 fps (lo que da la cámara). La C920 entrega 15 fps con poca luz; para forzar 30 fps (imagen más oscura): `v4l2-ctl -d /dev/video0 -c exposure_dynamic_framerate=0`.
 
-### Qué tan bien cuenta (evaluación con videos reales)
+### Qué tan bien sigue a la gente (evaluación con videos reales)
 Se probó con videos anotados a mano de **MOTChallenge** (calles, plazas y una estación con multitud: MOT16 y MOT20),
 con cámara fija, a 15 fps como la C920, y solo con la gente a menos de ~6 m (≥20 % del alto de la imagen).
-Cada video se cuenta con 5 líneas distintas: 330 cruces reales en total.
+Para medir el seguimiento se contaron cruces de 5 líneas virtuales por video (330 cruces reales en total); es la versión anterior del conteo y sigue disponible en `evaluar.py`.
 
 | Versión | Error de conteo | Cruces que faltan | Cruces que sobran | IDF1 |
 |---|---|---|---|---|
@@ -128,7 +134,7 @@ Cada video se cuenta con 5 líneas distintas: 330 cruces reales en total.
 acertó el **90 %** (9 de 10), y reconoció al **39 %** de quienes regresaban con otro ID. Está ajustada para ser
 conservadora: confundir a dos personas (dejar de contar a alguien) es peor que no reconocer a quien volvió.
 Funciona mejor con ropa variada y gente cerca; con multitudes de abrigos oscuros parecidos casi no se arriesga.
-Por eso el total del día puede quedar **un poco arriba** del real: quien regresa y no se reconoce cuenta otra vez.
+Por eso el total del día puede quedar **un poco arriba** del real: quien regresa y no se reconoce cuenta otra vez. (Después se bajó el umbral a 0.80 con datos del cuarto real, donde una misma persona dio 0.77-0.90 y dos distintas ~0.5.)
 Los videos de prueba son cortos (20-90 s), así que hay pocos casos de regreso: tómenlo como referencia, no como garantía.
 
 Para repetir la evaluación (descarga ~7 GB):
@@ -157,15 +163,11 @@ cd ~/utopia-habla && D=~/datasets-mot
 | `--umbral 0.35` | Confianza mínima para detectar a una persona |
 | `--imgsz 960` | Tamaño de imagen para YOLO (debe coincidir con el del `.engine` exportado) |
 | `--motor jetson` | Usar jetson-inference en vez de YOLO (solo si ya lo tienen instalado) |
-| `--linea 0.5` | Posición de la línea virtual (0 = borde izquierdo/arriba, 1 = derecho/abajo) |
-| `--eje x` / `--eje y` | `x`: línea vertical (la gente cruza de lado) · `y`: horizontal (camina hacia/desde la cámara) |
-| `--sentido 1` / `-1` | Hacia dónde es "entrar": `1` = derecha/abajo, `-1` = izquierda/arriba |
-| `--margen 0.03` | Distancia a la línea para confirmar un cruce |
 | `--ancho 1280 --alto 720` | Resolución de captura de la cámara |
-| `--inicial 0` | Personas que ya estaban adentro al arrancar |
-| `--debug` (o `--ver`) | Ventana con cajas, IDs y la línea (no se graba) |
+| `--debug` (o `--ver`) | Ventana con cajas y "persona N" (no se graba) |
 | `--sim` | Sin cámara: gente simulada; tecla L = llegada |
-| `--recordar 10` | Minutos que se recuerda la apariencia de quien salió |
+| `--recordar 120` | Minutos que se recuerda la apariencia de quien salió (más alto = menos dobles, pero más riesgo de confundir a dos personas parecidas) |
+| `--parecido 0.80` | Parecido mínimo (0-1) para decir que es la misma persona; súbanlo si junta a gente distinta, bájenlo si cuenta doble |
 | `--reid no` | Apagar la re-identificación por apariencia |
 | `--yolo archivo` | Otro modelo (`.engine` o `.pt`; se busca también en `modelos/`). Si falta el `.engine`, usa el `.pt` (más lento) |
 | `UTOPIA_NOMBRE="la UTOPÍA Cuauhtlán"` | Nombre que se dice y se muestra |

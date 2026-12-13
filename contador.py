@@ -223,8 +223,9 @@ def bucle_camara(args):
 
 # -------------------------------------- cámara con YOLO11n-pose + ByteTrack + línea
 def bucle_vision(args):
-    """Cámara real: YOLO11n-pose en TensorRT, IDs de ByteTrack y conteo por cruce de línea.
-    Cada entrada dispara el mismo evento que la tecla L (registrar_llegadas)."""
+    """Cámara real: YOLO11n-pose (TensorRT) + ByteTrack + apariencia.
+    Cuenta PERSONAS DISTINTAS del día: cada visitante nuevo suma 1 a "Hoy nos han visitado" y recibe
+    la bienvenida (el mismo evento que la tecla L); quien regresa no vuelve a contar."""
     try:
         import vision
         cam = vision.Vision(args.yolo, camara=args.camara, ancho=args.ancho, alto=args.alto,
@@ -236,18 +237,17 @@ def bucle_vision(args):
     if not cam.abrir():
         print("No pude abrir la cámara", args.camara, "→ prueba --camara /dev/video0 o usa --sim")
         os._exit(1)
-    linea = vision.ContadorLinea(pos=args.linea, eje=args.eje, sentido=args.sentido, margen=args.margen)
     det = DetectorSaludo()
-    mem = ap = None
+    import reid
+    mem = reid.Memoria(umbral=args.parecido, ventana=args.recordar * 60)
+    ap = None
     if args.reid != "no":
         try:
-            import reid
             ap = reid.Apariencia(args.reid)
-            mem = reid.Memoria(ventana=args.recordar * 60)
-            print("Re-identificación por apariencia: activada ({}, recuerda {} min)".format(args.reid, args.recordar))
-        except Exception as e:                      # sin ReID la app sigue funcionando
-            print("Re-identificación por apariencia: NO ({}). Cada entrada cuenta como visitante nuevo.".format(e))
-    esperando = []                                  # entradas cuya "¿es nuevo o regresó?" aún no se decide
+            print("Apariencia: activada ({}, recuerda {:.0f} min, parecido mínimo {})".format(
+                args.reid, args.recordar, args.parecido), flush=True)
+        except Exception as e:                      # sin apariencia la app sigue, pero cuenta de más
+            print("Apariencia: NO ({}). Cada ID de ByteTrack contará como persona nueva.".format(e), flush=True)
     t_prev, fallos = time.time(), 0
     while True:
         ok, personas = cam.leer()
@@ -256,7 +256,7 @@ def bucle_vision(args):
             with ESTADO.lock:
                 ESTADO.camara_ok = False
             if fallos % 25 == 1:
-                print("La cámara no entrega imagen; reintentando…")
+                print("La cámara no entrega imagen; reintentando…", flush=True)
             if fallos % 50 == 0:            # ~10 s sin imagen: reabrir (cable flojo, USB reiniciado)
                 cam.cerrar()
                 cam.abrir()
@@ -269,54 +269,42 @@ def bucle_vision(args):
                 continue                     # un corazón no cuenta también como saludo
             if p["brazos"] and det.actualizar(p["id"], p["brazos"]):
                 registrar_saludo()
-        if mem is not None:
-            # apariencia: hasta 6 recortes por cuadro, primero los IDs que aún no se deciden
+        vecs = {}
+        if ap is not None:
+            # hasta 6 recortes por cuadro, primero los IDs que aún no se deciden
             buenos = mem.recortes_buenos([(p["id"], p["caja"], p["conf"]) for p in personas])
             buenos = sorted((t for t in buenos if mem.necesita(t)), key=mem.necesita, reverse=True)[:6]
-            vecs = {}
             if buenos:
                 h, w = cam.frame.shape[:2]
                 cajas = {p["id"]: p["caja"] for p in personas}
                 px = [(cajas[t][0] * w, cajas[t][1] * h, cajas[t][2] * w, cajas[t][3] * h) for t in buenos]
                 vecs = dict(zip(buenos, ap.vectores(cam.frame, px)))
-            mem.actualizar([p["id"] for p in personas], vecs)
-        cin, cout, _ = linea.actualizar({p["id"]: p["c"] for p in personas})
-        vivos = list(linea.tracks)
+        vivos = [p["id"] for p in personas]
+        for d in mem.actualizar(vivos, vecs):
+            top = ", ".join("p{} {:.2f}".format(p, x) for x, p in d["top"]) or "nadie"
+            if d.get("ignorado"):
+                print("[ignorado] id {} · {} cuadros, no se parece a nadie (top: {})".format(
+                    d["id"], d["cuadros"], top), flush=True)
+            elif d["repetido"]:
+                with ESTADO.lock:
+                    ESTADO.regresos += 1
+                print("[regresó] persona {} · {} muestras · top: {}".format(d["persona"], d["muestras"], top), flush=True)
+            else:
+                registrar_llegadas(1)
+                print("[nueva]   persona {} · {} muestras · {} cuadros · top: {}".format(
+                    d["persona"], d["muestras"], d["cuadros"], top), flush=True)
         det.limpiar(vivos)
         DET_CORAZON.limpiar(vivos)
-        ahora_t = time.time()
-        if mem is None:
-            registrar_llegadas(cin)          # igual que la tecla L, una vez por entrada
-        else:
-            esperando += [(tid, ahora_t) for tid in linea.entraron]
-            quedan = []
-            for tid, t0 in esperando:
-                if mem.decidido(tid):
-                    if mem.repetido(tid):
-                        with ESTADO.lock:
-                            ESTADO.regresos += 1
-                        print("[regresó] persona {} volvió: no cuenta como visitante nuevo".format(mem.persona(tid)))
-                    else:
-                        registrar_llegadas(1)
-                elif ahora_t - t0 > 3.0:     # no se alcanzó a reconocer: cuenta como nuevo
-                    registrar_llegadas(1)
-                else:
-                    quedan.append((tid, t0))
-            esperando = quedan
         dt, t_prev = time.time() - t_prev, time.time()
         with ESTADO.lock:
             ESTADO.camara_ok = True
-            ESTADO.entradas += cin
-            ESTADO.salidas += cout
-            ESTADO.unicos = mem.unicos if mem is not None else linea.unicos
-            ESTADO.ahora = max(0, args.inicial + ESTADO.entradas - ESTADO.salidas)
+            ESTADO.ahora = len(personas)     # gente en cuadro ahora (solo para invitar a saludar)
+            ESTADO.unicos = mem.unicos
             ESTADO.fps = 0.9 * ESTADO.fps + 0.1 * (1.0 / dt if dt > 0 else 0)
-            texto = "aforo {}  entradas {}  salidas {}  en cuadro {}  {:.0f} fps".format(
-                ESTADO.ahora, ESTADO.entradas, ESTADO.salidas, linea.visibles(), ESTADO.fps)
-        if cin or cout:
-            print("[línea] +{} / -{}  → {}".format(cin, cout, texto))
+            texto = "visitantes hoy {}  regresos {}  en cuadro {}  {:.0f} fps".format(
+                ESTADO.hoy, ESTADO.regresos, len(personas), ESTADO.fps)
         if args.ver:
-            cam.mostrar(linea, texto)
+            cam.mostrar(texto, {p["id"]: mem.persona(p["id"]) for p in personas})
 
 
 # ------------------------------------------------------------------ simulación
@@ -382,9 +370,6 @@ class Manejador(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.startswith("/llegada"):
             registrar_llegadas(1)
-            with ESTADO.lock:               # con cámara, el aforo es entradas − salidas: la tecla L es una entrada
-                ESTADO.entradas += 1
-                ESTADO.ahora += 1           # ya, para que la bienvenida diga el número correcto
         elif self.path.startswith("/saludo"):
             registrar_saludo()
         elif self.path.startswith("/corazon"):
@@ -435,7 +420,9 @@ def main():
     ap.add_argument("--reid", default="osnet_x1_0_msmt17.pt",
                     help="re-identificación por apariencia (ropa/silueta, no cara) para no contar dos veces "
                          "a quien sale y regresa; 'no' la apaga")
-    ap.add_argument("--recordar", type=float, default=10, help="minutos que se recuerda a quien salió")
+    ap.add_argument("--recordar", type=float, default=120, help="minutos que se recuerda a quien salió")
+    ap.add_argument("--parecido", type=float, default=0.80,
+                    help="parecido mínimo (0-1) para decir que es la misma persona; más alto = menos confusiones")
     ap.add_argument("--margen", type=float, default=0.03,
                     help="un cruce se confirma al alejarse esto de la línea (o tras unos cuadros del otro lado)")
     ap.add_argument("--inicial", type=int, default=0)

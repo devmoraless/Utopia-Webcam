@@ -246,25 +246,32 @@ class Apariencia(object):
 
 # ------------------------------------------------------------------ memoria de visitantes
 class Memoria(object):
-    """Recuerda la apariencia de quien se fue para reconocerlo si regresa pronto.
+    """Lleva la cuenta de personas DISTINTAS del día y reconoce a quien regresa.
 
-    - Cada ID de ByteTrack junta vectores de sus recortes "buenos" (confianza alta, sin tocar el
-      borde, sin otra persona encima): los recortes tapados mezclarían a dos personas.
-    - Cuando un ID nuevo junta `min_muestras` vectores, se compara con las personas que se
-      fueron en los últimos `ventana` segundos. Si el parecido pasa `umbral` y le gana con
-      `margen` al segundo candidato, es la misma persona: no cuenta como visitante nuevo.
+    - Cada ID de ByteTrack junta vectores de sus recortes "buenos" (confianza alta, sin cortarse por
+      los lados, sin otra persona encima): los recortes tapados mezclarían a dos personas. Que se
+      corten la cabeza o los pies está bien (en un cuarto, de cerca, pasa siempre).
+    - Cuando un ID junta `min_muestras` vectores se decide: si se parece a alguien visto en las
+      últimas `ventana` horas (parecido ≥ `umbral` y le gana con `margen` al segundo candidato),
+      es la misma persona; si no, es un visitante nuevo.
+    - De cada persona se guardan varias "vistas" (de frente, de lado, de espaldas...) y se compara
+      contra la más parecida, para reconocerla aunque regrese en otra postura.
     - Nadie que está en cuadro al mismo tiempo puede ser la misma persona.
+    - Se compara contra la galería Y contra las pistas que se acaban de perder (ByteTrack suele
+      cambiar el ID justo ahí: si no, el fragmento nuevo no tendría con quién compararse).
+    - Si un ID se va antes de juntar las muestras, decide con lo que tiene (≥3). Si no se parece a
+      nadie, cuenta como nuevo solo si estuvo al menos `min_cuadros` cuadros (~2 s): un visitante
+      real se queda más; los fragmentos cortos suelen ser alguien ya contado al que se le cambió el ID.
     """
 
-    # Valores ajustados con videos de MOTChallenge (evaluar_reid.py): conservadores a propósito,
-    # porque confundir a dos personas (dejar de contar a alguien) es peor que no reconocer a quien volvió.
-    def __init__(self, umbral=0.85, margen=0.10, ventana=600.0, min_muestras=15, max_muestras=40,
-                 olvidar_tras=1.5):
+    def __init__(self, umbral=0.80, margen=0.10, ventana=7200.0, min_muestras=15, max_muestras=40,
+                 olvidar_tras=1.5, max_vistas=8, min_cuadros=30):
         self.umbral, self.margen, self.ventana = umbral, margen, ventana
         self.min_muestras, self.max_muestras = min_muestras, max_muestras
-        self.olvidar_tras = olvidar_tras      # s sin ver un ID para pasarlo a "se fue"
-        self.ids = {}                         # id ByteTrack -> {"vecs", "persona", "decidido", "t", "t0"}
-        self.galeria = {}                     # persona -> {"vec", "t", "ids"}
+        self.olvidar_tras = olvidar_tras      # s sin ver un ID para darlo por ido
+        self.max_vistas, self.min_cuadros = max_vistas, min_cuadros
+        self.ids = {}                         # id ByteTrack -> estado
+        self.galeria = {}                     # persona -> {"vistas": [vec, ...], "t": última vez vista}
         self.sig = 1
         self.unicos = 0
         self.reconocidos = 0
@@ -278,77 +285,103 @@ class Memoria(object):
         return inter / u if u > 0 else 0.0
 
     def recortes_buenos(self, dets, conf_min=0.5, borde=0.01, iou_max=0.2, alto_min=0.12):
-        """dets: [(id, caja_normalizada, conf)]. Devuelve los IDs cuyo recorte sirve para apariencia."""
+        """dets: [(id, caja_normalizada, conf)]. Devuelve los IDs cuyo recorte sirve para apariencia.
+        Solo se descartan los que tocan los LADOS (va entrando o saliendo, medio cuerpo)."""
         buenos = []
         for i, (tid, c, conf) in enumerate(dets):
             if conf < conf_min or c[3] - c[1] < alto_min:
                 continue
-            if c[0] < borde or c[1] < borde or c[2] > 1 - borde or c[3] > 1 - borde:
+            if c[0] < borde or c[2] > 1 - borde:
                 continue
             if any(self._iou(c, o[1]) > iou_max for j, o in enumerate(dets) if j != i):
                 continue
             buenos.append(tid)
         return buenos
 
-    def _vec(self, vecs):
+    @staticmethod
+    def _vec(vecs):
         v = np.mean(vecs, 0)
         return v / (np.linalg.norm(v) + 1e-9)
 
+    def _vistas(self, t, activos, excluir):
+        """persona -> vistas: galería + pistas decididas que se acaban de perder (aún no en galería)."""
+        vistas = {p: list(g["vistas"]) for p, g in self.galeria.items()
+                  if p not in activos and t - g["t"] <= self.ventana}
+        for tid, d in self.ids.items():
+            if tid in excluir or not d["decidido"] or not d["vecs"] or d["persona"] in activos:
+                continue
+            vistas.setdefault(d["persona"], []).append(self._vec(d["vecs"]))
+        return vistas
+
+    def _decidir(self, tid, d, t, activos, vistos, al_irse=False):
+        v = self._vec(d["vecs"]) if d["vecs"] else None
+        cands = []
+        if v is not None:
+            cands = sorted(((max(float(np.dot(v, w)) for w in ws), p)
+                            for p, ws in self._vistas(t, activos, set(vistos) | {tid}).items()), reverse=True)
+        mejor, cand = cands[0] if cands else (0.0, None)
+        segundo = cands[1][0] if len(cands) > 1 else 0.0
+        ok = cand is not None and mejor >= self.umbral and mejor - segundo >= self.margen
+        info = {"id": tid, "repetido": bool(ok), "parecido": mejor, "con": cand, "segundo": segundo,
+                "muestras": len(d["vecs"]), "cuadros": d["n"], "top": cands[:3]}
+        if ok:
+            d["persona"] = cand
+            self.reconocidos += 1
+        elif al_irse and d["n"] < self.min_cuadros:
+            d["persona"] = None                          # fragmento corto que no se parece a nadie: se ignora
+            d["decidido"], d["repetido"] = True, False
+            info.update(persona=None, ignorado=True)
+            return info
+        else:
+            d["persona"] = self.sig
+            self.sig += 1
+            self.unicos += 1
+        d["decidido"], d["repetido"] = True, bool(ok)
+        activos.add(d["persona"])
+        info["persona"] = d["persona"]
+        return info
+
     def actualizar(self, vistos, vectores, t=None):
         """vistos: IDs de ByteTrack en este cuadro. vectores: {id: vector} solo de recortes buenos.
-        Devuelve la lista de IDs que se acaban de decidir: [(id, persona, es_repetido)]."""
+        Devuelve las decisiones tomadas en este cuadro: [{"id", "persona", "repetido", "parecido", ...}]."""
         t = time.time() if t is None else t
-        decididos = []
+        decisiones = []
         for tid in vistos:
             d = self.ids.get(tid)
             if d is None:
                 d = self.ids[tid] = {"vecs": [], "persona": None, "decidido": False, "repetido": False,
-                                     "t": t, "t0": t}
+                                     "t": t, "n": 0}
             d["t"] = t
+            d["n"] += 1
             if tid in vectores and len(d["vecs"]) < self.max_muestras:
                 d["vecs"].append(vectores[tid])
         activos = {self.ids[tid]["persona"] for tid in vistos if self.ids[tid]["persona"] is not None}
         for tid in vistos:
             d = self.ids[tid]
-            if d["decidido"] or len(d["vecs"]) < self.min_muestras:
-                continue
-            v = self._vec(d["vecs"])
-            cands = sorted(((float(np.dot(v, g["vec"])), p) for p, g in self.galeria.items()
-                            if p not in activos and t - g["t"] <= self.ventana), reverse=True)
-            ok = cands and cands[0][0] >= self.umbral and \
-                (len(cands) == 1 or cands[0][0] - cands[1][0] >= self.margen)
-            if ok:
-                d["persona"] = cands[0][1]
-                self.reconocidos += 1
-            else:
-                d["persona"] = self.sig
-                self.sig += 1
-                self.unicos += 1
-            d["decidido"] = True
-            d["repetido"] = bool(ok)
-            activos.add(d["persona"])
-            decididos.append((tid, d["persona"], bool(ok)))
-        # quien dejó de verse pasa a la galería; lo viejo se olvida
+            if not d["decidido"] and len(d["vecs"]) >= self.min_muestras:
+                decisiones.append(self._decidir(tid, d, t, activos, vistos))
+        # quien dejó de verse: se decide si faltaba, y su apariencia pasa a la galería
         for tid in list(self.ids):
             d = self.ids[tid]
-            if tid in vistos:
+            if tid in vistos or t - d["t"] <= self.olvidar_tras:
                 continue
-            if t - d["t"] > self.olvidar_tras:
-                if d["decidido"] and d["vecs"]:
-                    g = self.galeria.get(d["persona"])
-                    vecs = d["vecs"] if g is None else d["vecs"] + [g["vec"]]
-                    self.galeria[d["persona"]] = {"vec": self._vec(vecs), "t": d["t"]}
-                del self.ids[tid]
+            if not d["decidido"] and (len(d["vecs"]) >= 3 or d["n"] >= self.min_cuadros):
+                if len(d["vecs"]) < 3:
+                    d["vecs"] = []                       # muy pocas muestras: no se puede comparar
+                decisiones.append(self._decidir(tid, d, t, set(activos), vistos, al_irse=True))
+            if d["decidido"] and d["persona"] is not None and d["vecs"]:
+                g = self.galeria.setdefault(d["persona"], {"vistas": [], "t": d["t"]})
+                g["vistas"] = (g["vistas"] + [self._vec(d["vecs"])])[-self.max_vistas:]
+                g["t"] = max(g["t"], d["t"])
+            del self.ids[tid]
         for p in [p for p, g in self.galeria.items() if t - g["t"] > self.ventana]:
             del self.galeria[p]
-        return decididos
+        return decisiones
 
     def necesita(self, tid):
         """¿Todavía conviene sacarle vectores a este ID? (prioridad: los que aún no se deciden)."""
         d = self.ids.get(tid)
-        if d is None:
-            return 2
-        if not d["decidido"]:
+        if d is None or not d["decidido"]:
             return 2
         return 1 if len(d["vecs"]) < self.max_muestras else 0
 

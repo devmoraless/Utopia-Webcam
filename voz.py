@@ -23,10 +23,7 @@ LUGAR = os.environ.get("UTOPIA_NOMBRE", "la UTOPÍA Cuauhtlán")
 # Frases SIN números: sirven aunque no haya internet
 FRASES_RESPALDO = {
     "saludo": [
-        "¡Hola, hola! ¡Qué bonito saludo!",
-        "¡Hola! Yo también te saludo. ¡Bienvenida, bienvenido!",
-        "¡Ese saludo me encantó! ¡Qué gusto verte por aquí!",
-        "¡Hola! Gracias por saludarme. ¡Disfruta tu Utopía!",
+        "¡Hola! Me alegra verte por aquí.",
     ],
     "corazon": [
         "¡Un corazón para ti también! Gracias por venir.",

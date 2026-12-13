@@ -100,8 +100,8 @@ def simular(info, hyp, vecs, gtid, **kw):
     for f in sorted(hyp):
         vistos = [tid for tid, _, _ in hyp[f]]
         vv = {tid: v.astype(np.float32) for tid, v in vecs.get(f, {}).items()}
-        for tid, persona, rep in mem.actualizar(vistos, vv, t=f / info["fps"]):
-            decisiones.append((tid, persona, rep))
+        for d in mem.actualizar(vistos, vv, t=f / info["fps"]):
+            decisiones.append((d["id"], d["persona"], d["repetido"]))
     # verdad: un ID "ya estaba" si su persona real ya apareció en un ID decidido antes
     vistas, ok_rep, mal_rep, falt = set(), 0, 0, 0
     por_persona = {}

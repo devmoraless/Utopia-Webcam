@@ -53,25 +53,34 @@ class Rastreador(object):
 
 
 class DetectorSaludo(object):
-    def __init__(self, ventana=1.6, min_cambios=2, min_amp=0.35, enfriamiento=4.0):
+    """Saludo = una muñeca a la altura del hombro o más arriba que va de lado a lado.
+    Tolera cuadros sueltos sin muñeca (mano borrosa al agitarla) y uno que otro cuadro abajo."""
+
+    def __init__(self, ventana=1.6, min_cambios=2, min_amp=0.25, enfriamiento=4.0, holgura=0.25, abajo_max=3):
         self.hist = {}          # (id, lado) -> [(t, x_rel)]
+        self.abajo = {}         # (id, lado) -> cuadros seguidos con la mano abajo
         self.ultimo = {}        # id -> t del último saludo
         self.ventana, self.min_cambios = ventana, min_cambios
         self.min_amp, self.enfriamiento = min_amp, enfriamiento
+        self.holgura, self.abajo_max = holgura, abajo_max
 
     def actualizar(self, pid, brazos, t=None):
-        """brazos: lista de (muneca_xy, hombro_xy, ancho_hombros) para cada brazo visible.
+        """brazos: lista de (muneca_xy, hombro_xy, ancho_hombros[, lado]) para cada brazo visible.
         Devuelve True si esta persona acaba de saludar."""
         t = time.time() if t is None else t
         saludo = False
-        for lado, (mu, ho, ancho) in enumerate(brazos):
-            k = (pid, lado)
+        for i, b in enumerate(brazos):
+            mu, ho, ancho = b[:3]
+            k = (pid, b[3] if len(b) > 3 else i)
             h = self.hist.setdefault(k, [])
             ancho = max(ancho, 1e-3)
-            if mu[1] < ho[1]:                       # muñeca arriba del hombro (y crece hacia abajo)
+            if mu[1] < ho[1] + self.holgura * ancho:      # a la altura del hombro o arriba (y crece hacia abajo)
+                self.abajo[k] = 0
                 h.append((t, (mu[0] - ho[0]) / ancho))
             else:
-                del h[:]
+                self.abajo[k] = self.abajo.get(k, 0) + 1
+                if self.abajo[k] >= self.abajo_max:       # bajó la mano de verdad
+                    del h[:]
             while h and t - h[0][0] > self.ventana:
                 h.pop(0)
             if len(h) >= 4 and self._oscila([x for _, x in h]):
@@ -99,6 +108,7 @@ class DetectorSaludo(object):
         for k in list(self.hist):
             if k[0] not in vivos:
                 del self.hist[k]
+                self.abajo.pop(k, None)
 
 
 class DetectorCorazon(object):

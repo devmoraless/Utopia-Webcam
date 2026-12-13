@@ -18,13 +18,7 @@ def _personas(n):
 
 
 def saludo(ctx):
-    return random.choice([
-        "¡Hola, hola! ¡Qué bonito saludo!",
-        "¡Hola! Yo también te saludo. ¡Bienvenida, bienvenido!",
-        "¡Ese saludo me encantó! Ya somos {} aquí.".format(ctx["ahora"]),
-        "¡Hola! Gracias por saludarme. ¡Disfruta tu Utopía!",
-        "¡Hola, hola! ¡Qué gusto verte por aquí!",
-    ])
+    return "¡Hola! Me alegra verte por aquí."
 
 
 def corazon(ctx):
@@ -44,14 +38,14 @@ def plantilla(evento, ctx):
     k = evento.get("llegan", 1)
     if k > 1:
         return random.choice([
-            "¡{s}! Bienvenidos a los {k} que acaban de llegar. Ahora somos {a} aquí.",
-            "¡Qué gusto verlos! Llegaron {k} más: ya somos {a} en {l}.",
-        ]).format(s=s, k=k, a=ctx["ahora"], l=LUGAR)
+            "¡{s}! Bienvenidos a los {k} que acaban de llegar. Hoy ya nos visitaron {h}.",
+            "¡Qué gusto verlos! Llegaron {k} más: hoy ya somos {h} en {l}.",
+        ]).format(s=s, k=k, h=_personas(ctx["hoy"]), l=LUGAR)
     return random.choice([
-        "¡{s}, bienvenida, bienvenido a {l}! Ahora somos {a} aquí.",
-        "¡Hola! Qué bueno que viniste. Contigo ya somos {a}.",
+        "¡{s}, bienvenida, bienvenido a {l}! Eres la visita número {n} de hoy.",
+        "¡Hola! Qué bueno que viniste. Contigo hoy ya somos {n}.",
         "¡{s}! Pásale, estás en tu casa. Hoy ya nos visitaron {h}.",
-    ]).format(s=s, l=LUGAR, a=ctx["ahora"], h=_personas(ctx["hoy"]))
+    ]).format(s=s, l=LUGAR, n=ctx["hoy"], h=_personas(ctx["hoy"]))
 
 
 def con_claude(evento, ctx, timeout=5):
@@ -66,11 +60,11 @@ def con_claude(evento, ctx, timeout=5):
         que = "Acaba de llegar una persona. Dale la bienvenida."
     prompt = (
         "Eres la voz de {l}, un espacio público comunitario de la Ciudad de México que hoy se inaugura. "
-        "Hablas en una pantalla y en voz alta. Son las {hh}:{mm}. Personas aquí ahora: {a}. Visitas hoy: {h}.\n{q}\n"
+        "Hablas en una pantalla y en voz alta. Son las {hh}:{mm}. Visitas hoy: {h}.\n{q}\n"
         "Reglas: una o dos frases cortas (máx. 25 palabras), cálido, mexicano, para todas las edades; "
         "no describas a nadie (solo cuentas personas, no las ves); no inventes servicios ni horarios; "
         "no menciones partidos ni personas públicas; sin emojis. Responde solo con el mensaje."
-    ).format(l=LUGAR, hh=ctx["hora"], mm="%02d" % ctx["minuto"], a=ctx["ahora"], h=ctx["hoy"], q=que)
+    ).format(l=LUGAR, hh=ctx["hora"], mm="%02d" % ctx["minuto"], h=ctx["hoy"], q=que)
     body = json.dumps({"model": MODELO, "max_tokens": 100,
                        "messages": [{"role": "user", "content": prompt}]}).encode()
     req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=body, headers={
