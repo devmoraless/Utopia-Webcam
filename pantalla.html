@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UTOPÍA Cuauhtlán · te saluda</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --rosa: #e4007c; --morado: #7d3c98; --lila: #a66cc1; --azul: #1fa3dc; --turquesa: #00a99d;
+    --verde: #7bb32e; --amarillo: #f6b40e; --guinda: #9f2241; --dorado: #bc955c; --tinta: #2b1d33;
+    --crema: #fffaf3;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: "Montserrat", system-ui, sans-serif; color: var(--tinta); background: var(--crema);
+    display: grid; grid-template-rows: auto auto 1fr auto; padding: 0 3vw 2.5vh;
+  }
+
+  .picado { position: relative; height: 13vh; margin: 0 -3vw; }
+  .picado .cuerda { position: absolute; top: 1.2vh; left: 0; right: 0; height: .35vh; background: var(--tinta); opacity: .6; }
+  .picado .tiras { position: absolute; inset: 0; display: flex; justify-content: space-between; padding: 0 1vw; }
+  .bandera { width: 9.5vw; height: 12vh; transform-origin: 50% 1.2vh; animation: mece var(--t) ease-in-out infinite alternate; }
+  @keyframes mece { from { transform: rotate(-3deg) } to { transform: rotate(3deg) } }
+
+  header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin-top: -1vh; }
+  #logos { height: 8vh; display: none; }
+  .hora { justify-self: end; font-size: 2.4vh; font-weight: 800; color: var(--guinda); }
+  .titulo { text-align: center; line-height: .85; }
+  .letras { font-size: 12.5vh; font-weight: 900; letter-spacing: .01em; }
+  .letras span {
+    display: inline-block;
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='70' height='70'><g fill='white' fill-opacity='.38'><circle cx='14' cy='14' r='4'/><circle cx='14' cy='6' r='4'/><circle cx='22' cy='14' r='4'/><circle cx='14' cy='22' r='4'/><circle cx='6' cy='14' r='4'/><ellipse cx='48' cy='20' rx='9' ry='4' transform='rotate(-35 48 20)'/><ellipse cx='40' cy='50' rx='10' ry='4.5' transform='rotate(40 40 50)'/><circle cx='58' cy='52' r='3'/><circle cx='62' cy='44' r='3'/><circle cx='54' cy='44' r='3'/><path d='M8 52 q6 -10 12 0 q-6 10 -12 0z'/></g></svg>"), var(--c);
+    background-size: 4.2vh 4.2vh;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub { font-size: 4.6vh; font-weight: 900; color: var(--rosa); letter-spacing: .18em; margin-top: .6vh; }
+
+  main { display: grid; grid-template-columns: 1.05fr 1fr; align-items: center; gap: 2vw; min-height: 0; }
+
+  .escena { position: relative; height: 52vh; display: grid; place-items: center; }
+  #ajolote { height: 50vh; overflow: visible; animation: respira 3.4s ease-in-out infinite; transform-origin: 50% 92%; }
+  @keyframes respira { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-1vh) } }
+  #ajolote.brinca { animation: brinco .9s ease-out; }
+  @keyframes brinco { 0% { transform: translateY(0) } 30% { transform: translateY(-6vh) rotate(-3deg) } 60% { transform: translateY(0) rotate(2deg) } 80% { transform: translateY(-1.5vh) } 100% { transform: translateY(0) } }
+  #brazo { transform-origin: 268px 284px; transform-box: view-box; }
+  #brazo.saluda { animation: saluda .45s ease-in-out 6 alternate; }
+  @keyframes saluda { from { transform: rotate(5deg) } to { transform: rotate(-38deg) } }
+  .ojo { transform-box: fill-box; transform-origin: center; animation: parpadeo 5s infinite; }
+  @keyframes parpadeo { 0%,92%,100% { transform: scaleY(1) } 95% { transform: scaleY(.1) } }
+  .branq { transform-box: fill-box; animation: mueve 2.6s ease-in-out infinite; }
+  .branq.izq { transform-origin: 100% 100%; }
+  .branq.der { transform-origin: 0% 100%; animation-name: mueveD; animation-delay: .4s; }
+  @keyframes mueve { 0%,100% { transform: rotate(0) } 50% { transform: rotate(-6deg) } }
+  @keyframes mueveD { 0%,100% { transform: rotate(0) } 50% { transform: rotate(6deg) } }
+  .boca-feliz { display: none; } #ajolote.feliz .boca-feliz { display: inline; } #ajolote.feliz .boca { display: none; }
+
+  #ajolote3d { position: absolute; inset: -4vh -2vw 0; display: none; }
+  #ajolote3d canvas { width: 100% !important; height: 100% !important; display: block; }
+  body.tres #ajolote3d { display: block; } body.tres #ajolote { visibility: hidden; }
+  .globo {
+    position: absolute; top: 3vh; right: -13vw; max-width: 23vw; background: #fff; border-radius: 2.4vh;
+    padding: 2vh 2vw; font-size: 2.9vh; font-weight: 800; line-height: 1.25; z-index: 2;
+    border: .45vh dashed var(--morado); box-shadow: .8vh .8vh 0 var(--amarillo);
+    opacity: 0; transform: scale(.85) translateY(1vh); transition: all .35s cubic-bezier(.2,1.4,.4,1);
+  }
+  .globo.on { opacity: 1; transform: scale(1) translateY(0); }
+
+  .panel { text-align: center; }
+  .pre, .post { font-size: 3.8vh; font-weight: 800; color: var(--guinda); }
+  .num {
+    font-size: 24vh; font-weight: 900; line-height: .95; color: var(--rosa);
+    text-shadow: .9vh .9vh 0 var(--amarillo), 1.8vh 1.8vh 0 rgba(125,60,152,.25); transition: transform .25s;
+  }
+  .num.pulso { transform: scale(1.1); }
+  .hoy {
+    margin-top: 3.2vh; display: inline-block; padding: 1.2vh 2.6vw; border-radius: 1.6vh; background: #fff;
+    border: .4vh dashed var(--turquesa); font-size: 2.8vh; font-weight: 800;
+  }
+  .hoy b { color: var(--turquesa); font-size: 4vh; }
+
+  footer { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 2vw; }
+  .invita {
+    position: relative; font-size: 4.2vh; font-weight: 900; color: #fff; padding: 1.1vh 3.6vw; background: var(--rosa);
+    border-radius: 1.2vh; box-shadow: .8vh .8vh 0 var(--morado); animation: late 1.6s ease-in-out infinite;
+  }
+  .invita::before { content: ""; position: absolute; inset: .7vh; border: .3vh dashed rgba(255,255,255,.7); border-radius: .8vh; }
+  @keyframes late { 0%,100% { transform: scale(1) } 50% { transform: scale(1.05) } }
+  .mano { display: inline-block; animation: manita 1.2s ease-in-out infinite; transform-origin: 70% 80%; }
+  @keyframes manita { 0%,100% { transform: rotate(0) } 25% { transform: rotate(20deg) } 75% { transform: rotate(-15deg) } }
+  .priv { font-size: 1.6vh; font-weight: 600; opacity: .65; }
+  .ctrl { justify-self: end; display: flex; gap: 1vw; align-items: center; font-size: 1.6vh; }
+  button { font: inherit; font-weight: 800; background: #fff; color: var(--morado); border: .25vh solid var(--morado); border-radius: 99px; padding: .5vh 1.4vh; cursor: pointer; }
+  .alerta { color: var(--rosa); font-weight: 800; }
+
+  .bordado { position: fixed; z-index: -1; opacity: .16; pointer-events: none; }
+  .bordado.bi { left: -2vw; bottom: -2vh; width: 26vw; }
+  .bordado.bd { right: -2vw; bottom: -2vh; width: 22vw; transform: scaleX(-1); }
+
+  .hito { position: fixed; inset: 0; display: none; place-items: center; text-align: center; background: rgba(255,250,243,.97); z-index: 5; }
+  .hito.on { display: grid; animation: entra .5s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes entra { from { transform: scale(.7); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+  .hito .k { font-size: 4vh; font-weight: 900; color: var(--guinda); letter-spacing: .15em; }
+  .hito .n { font-size: 30vh; font-weight: 900; line-height: 1; color: var(--rosa); text-shadow: 1.2vh 1.2vh 0 var(--amarillo), 2.4vh 2.4vh 0 rgba(125,60,152,.25); }
+  .hito .t { font-size: 4.2vh; font-weight: 800; color: var(--morado); max-width: 75vw; margin: 2vh auto 0; }
+
+  .vuela { position: fixed; pointer-events: none; z-index: 6; animation: vuela var(--dur) ease-out forwards; }
+  .corazon { width: 6vh; height: 5.4vh; }
+  @keyframes vuela {
+    0% { transform: translate(0, 0) scale(.3) rotate(0); opacity: 0 } 10% { opacity: 1 }
+    100% { transform: translate(var(--dx), var(--dy)) scale(1) rotate(var(--r)); opacity: 0 }
+  }
+  .papelito { width: 4.5vh; height: 5.5vh; animation: cae var(--dur) linear forwards; }
+  @keyframes cae { from { transform: translate(0, -10vh) rotate(0) } to { transform: translate(var(--dx), 115vh) rotate(var(--r)) } }
+</style>
+</head>
+<body>
+<div class="picado"><div class="cuerda"></div><div class="tiras" id="tiras"></div></div>
+
+<header>
+  <div><img id="logos" src="/assets/logos.png" alt="" onload="this.style.display='block'" onerror="this.remove()"></div>
+  <div class="titulo">
+    <div class="letras">
+      <span style="--c:#7d3c98">U</span><span style="--c:#a66cc1">T</span><span style="--c:#e4007c">O</span><span style="--c:#1fa3dc">P</span><span style="--c:#00a99d">Í</span><span style="--c:#7bb32e">A</span>
+    </div>
+    <div class="sub" id="sub">CUAUHTLÁN</div>
+  </div>
+  <div class="hora" id="hora">--:--</div>
+</header>
+
+<main>
+  <section class="escena">
+    <div id="ajolote3d"></div>
+    <div class="globo" id="globo">¡Hola! Soy el ajolote de la Utopía.</div>
+    <!-- Ajolote: ilustración propia inspirada en el estilo de los ajolotes de la CDMX (no es ningún personaje oficial) -->
+    <svg id="ajolote" viewBox="0 0 400 420" aria-label="Ajolote">
+      <defs>
+        <radialGradient id="pielA" cx="45%" cy="35%" r="70%"><stop offset="0" stop-color="#fbc9d2"/><stop offset="1" stop-color="#f2a3b3"/></radialGradient>
+        <radialGradient id="pielB" cx="45%" cy="30%" r="75%"><stop offset="0" stop-color="#f9c0cb"/><stop offset="1" stop-color="#ee98aa"/></radialGradient>
+        <linearGradient id="hoja" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f3a0b2"/><stop offset="1" stop-color="#e57d96"/></linearGradient>
+      </defs>
+      <ellipse cx="200" cy="404" rx="110" ry="11" fill="#2b1d33" opacity=".07"/>
+      <!-- cola -->
+      <path d="M262 340 C320 350 352 322 360 288 C364 272 350 268 343 282 C332 306 300 322 262 318 Z" fill="#ee98aa"/>
+      <!-- cuerpo -->
+      <ellipse cx="200" cy="312" rx="78" ry="76" fill="url(#pielB)"/>
+      <ellipse cx="200" cy="325" rx="48" ry="48" fill="#fde0e6"/>
+      <!-- patas -->
+      <ellipse cx="152" cy="384" rx="24" ry="14" fill="#ee98aa"/>
+      <ellipse cx="248" cy="384" rx="24" ry="14" fill="#ee98aa"/>
+      <!-- brazo izquierdo -->
+      <path d="M132 292 C108 304 104 334 118 342 C130 348 140 330 142 312 Z" fill="#ee98aa"/>
+      <!-- branquias: hojitas con orilla ondulada -->
+      <g class="branq izq">
+        <path d="M92 132 C60 98 40 70 46 52 C58 48 70 60 76 72 C82 64 92 64 94 76 C100 70 108 74 106 88 C112 100 108 118 100 134 Z" fill="url(#hoja)"/>
+        <path d="M84 168 C46 162 18 146 14 128 C24 120 38 126 46 134 C48 124 58 122 62 132 C70 126 78 132 76 142 C86 148 90 158 90 168 Z" fill="url(#hoja)"/>
+        <path d="M90 200 C56 214 30 216 20 204 C24 194 38 192 48 194 C44 186 52 180 60 186 C64 178 74 180 76 188 C86 188 92 194 92 200 Z" fill="url(#hoja)"/>
+      </g>
+      <g class="branq der">
+        <path d="M308 132 C340 98 360 70 354 52 C342 48 330 60 324 72 C318 64 308 64 306 76 C300 70 292 74 294 88 C288 100 292 118 300 134 Z" fill="url(#hoja)"/>
+        <path d="M316 168 C354 162 382 146 386 128 C376 120 362 126 354 134 C352 124 342 122 338 132 C330 126 322 132 324 142 C314 148 310 158 310 168 Z" fill="url(#hoja)"/>
+        <path d="M310 200 C344 214 370 216 380 204 C376 194 362 192 352 194 C356 186 348 180 340 186 C336 178 326 180 324 188 C314 188 308 194 308 200 Z" fill="url(#hoja)"/>
+      </g>
+      <!-- cabeza -->
+      <ellipse cx="200" cy="172" rx="122" ry="96" fill="url(#pielA)"/>
+      <ellipse cx="160" cy="112" rx="26" ry="12" fill="#fff" opacity=".35" transform="rotate(-18 160 112)"/>
+      <!-- florecita -->
+      <g transform="translate(262 92)">
+        <circle cx="0" cy="-13" r="10" fill="#e4007c"/><circle cx="12" cy="-4" r="10" fill="#e4007c"/><circle cx="8" cy="11" r="10" fill="#e4007c"/>
+        <circle cx="-8" cy="11" r="10" fill="#e4007c"/><circle cx="-12" cy="-4" r="10" fill="#e4007c"/><circle r="7" fill="#f6b40e"/>
+        <ellipse cx="22" cy="10" rx="10" ry="5" fill="#00a99d" transform="rotate(30 22 10)"/>
+      </g>
+      <!-- ojos grandes brillantes -->
+      <g class="ojo"><circle cx="148" cy="170" r="24" fill="#2b1d33"/><circle cx="156" cy="160" r="8" fill="#fff"/><circle cx="142" cy="180" r="4" fill="#fff" opacity=".8"/></g>
+      <g class="ojo"><circle cx="252" cy="170" r="24" fill="#2b1d33"/><circle cx="260" cy="160" r="8" fill="#fff"/><circle cx="246" cy="180" r="4" fill="#fff" opacity=".8"/></g>
+      <!-- nariz y cachetes -->
+      <circle cx="190" cy="190" r="3" fill="#c96a80"/><circle cx="210" cy="190" r="3" fill="#c96a80"/>
+      <ellipse cx="116" cy="210" rx="20" ry="11" fill="#ef7f99" opacity=".45"/>
+      <ellipse cx="284" cy="210" rx="20" ry="11" fill="#ef7f99" opacity=".45"/>
+      <!-- boca -->
+      <path class="boca" d="M160 208 Q200 240 240 208" stroke="#8c3b55" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path class="boca-feliz" d="M158 204 Q200 258 242 204 Q200 222 158 204 Z" fill="#8c3b55"/>
+      <!-- brazo que saluda -->
+      <g id="brazo">
+        <path d="M268 290 C298 286 318 262 316 240 C314 226 298 226 294 240 C290 256 282 268 264 276 Z" fill="#ee98aa"/>
+        <circle cx="306" cy="232" r="8" fill="#f9c0cb"/><circle cx="318" cy="242" r="7" fill="#f9c0cb"/><circle cx="296" cy="226" r="7" fill="#f9c0cb"/>
+      </g>
+    </svg>
+  </section>
+
+  <section class="panel">
+    <div class="pre">Ahora somos</div>
+    <div class="num" id="ahora">0</div>
+    <div class="post" id="post">personas en la Utopía</div>
+    <div class="hoy">Hoy nos han visitado <b id="hoy">0</b></div>
+  </section>
+</main>
+
+<footer>
+  <span class="priv">🔒 Conteo anónimo: no grabamos video ni reconocemos rostros, solo contamos.</span>
+  <div class="invita" id="invita"><span class="mano">👋</span> ¡Saluda a la Utopía!</div>
+  <div class="ctrl"><span id="cam"></span><button id="voz">🔈 Activar voz</button></div>
+</footer>
+
+<div class="hito" id="hito">
+  <div>
+    <div class="k">¡PERSONA NÚMERO!</div>
+    <div class="n" id="hitoN">100</div>
+    <div class="t" id="hitoT"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let ultimo = 0, primera = true, ahoraPrev = 0, vozOn = false, audioAct = null, globoT = null;
+const COLORES = ["#e4007c", "#7d3c98", "#1fa3dc", "#00a99d", "#7bb32e", "#f6b40e"];
+
+function bandera(color, i) {
+  const id = "m" + i, motivo = i % 3;
+  const huecos = motivo === 0
+    ? `<g fill="black"><circle cx="50" cy="38" r="9"/><circle cx="50" cy="20" r="6"/><circle cx="68" cy="38" r="6"/><circle cx="50" cy="56" r="6"/><circle cx="32" cy="38" r="6"/>
+       <rect x="16" y="72" width="10" height="10" transform="rotate(45 21 77)"/><rect x="45" y="72" width="10" height="10" transform="rotate(45 50 77)"/><rect x="74" y="72" width="10" height="10" transform="rotate(45 79 77)"/></g>`
+    : motivo === 1
+    ? `<g fill="black"><path d="M50 22 C38 8 18 22 50 52 C82 22 62 8 50 22Z"/><circle cx="22" cy="70" r="6"/><circle cx="50" cy="74" r="6"/><circle cx="78" cy="70" r="6"/>
+       <path d="M14 16 l8 8 l-8 8 l-8 -8z"/><path d="M86 16 l8 8 l-8 8 l-8 -8z"/></g>`
+    : `<g fill="black"><ellipse cx="34" cy="34" rx="12" ry="18" transform="rotate(-25 34 34)"/><ellipse cx="66" cy="34" rx="12" ry="18" transform="rotate(25 66 34)"/>
+       <rect x="47" y="22" width="6" height="34" rx="3"/><circle cx="25" cy="74" r="5"/><circle cx="42" cy="78" r="5"/><circle cx="58" cy="78" r="5"/><circle cx="75" cy="74" r="5"/></g>`;
+  return `<svg class="bandera" style="--t:${2.2 + (i % 4) * .4}s" viewBox="0 0 100 120" preserveAspectRatio="none">
+    <defs><mask id="${id}"><rect width="100" height="120" fill="white"/>${huecos}
+      <g fill="black">${Array.from({length: 10}, (_, k) => `<circle cx="${5 + k * 10}" cy="120" r="5"/>`).join("")}</g></mask></defs>
+    <rect y="6" width="100" height="114" fill="${color}" mask="url(#${id})"/></svg>`;
+}
+$("tiras").innerHTML = Array.from({length: 9}, (_, i) => bandera(COLORES[i % COLORES.length], i)).join("");
+
+$("voz").onclick = () => {
+  vozOn = !vozOn;
+  $("voz").textContent = vozOn ? "🔊 Voz activada" : "🔈 Activar voz";
+  if (vozOn) hablar("¡Hola! Ya puedo hablar.", null);
+};
+function vozNavegador(t) {
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(t), vs = speechSynthesis.getVoices();
+  u.voice = vs.find(v => v.lang === "es-MX") || vs.find(v => v.lang.startsWith("es")) || null;
+  u.lang = "es-MX"; u.pitch = 1.2; speechSynthesis.speak(u);
+}
+async function hablar(texto, cat) {
+  if (!vozOn) return;
+  try {
+    const r = await fetch("/voz?t=" + encodeURIComponent(texto) + (cat ? "&c=" + cat : ""));
+    if (r.status === 200) {
+      const url = URL.createObjectURL(await r.blob());
+      if (audioAct) audioAct.pause();
+      audioAct = new Audio(url); await audioAct.play(); return;
+    }
+  } catch (e) {}
+  vozNavegador(texto);
+}
+
+function decirGlobo(t, ms) {
+  const g = $("globo"); g.textContent = t; g.classList.add("on");
+  clearTimeout(globoT); globoT = setTimeout(() => g.classList.remove("on"), ms || 7000);
+}
+
+function ajoloteSaluda() {
+  if (window.ajolote3d) window.ajolote3d.saluda();
+  const a = $("ajolote"), b = $("brazo");
+  a.classList.remove("brinca"); b.classList.remove("saluda"); void a.getBoundingClientRect();
+  a.classList.add("brinca", "feliz"); b.classList.add("saluda");
+  setTimeout(() => { a.classList.remove("feliz", "brinca"); b.classList.remove("saluda"); }, 3000);
+}
+
+function ajoloteCorazon() {
+  if (window.ajolote3d) window.ajolote3d.corazon();
+  corazones(26, $("ajolote3d").getBoundingClientRect());
+}
+
+function svgCorazon(c) {
+  return `<svg viewBox="0 0 60 54"><path d="M30 52 C10 36 0 26 0 15 C0 6 7 0 15 0 C22 0 27 4 30 9 C33 4 38 0 45 0 C53 0 60 6 60 15 C60 26 50 36 30 52Z" fill="${c}"/>
+  <ellipse cx="16" cy="13" rx="6" ry="4" fill="#fff" opacity=".45" transform="rotate(-30 16 13)"/></svg>`;
+}
+function soltar(html, clase, x, y, dx, dy, r, dur) {
+  const m = document.createElement("div"); m.className = "vuela " + clase; m.innerHTML = html;
+  m.style.left = x + "px"; m.style.top = y + "px";
+  m.style.setProperty("--dx", dx + "px"); m.style.setProperty("--dy", dy + "px");
+  m.style.setProperty("--r", r + "deg"); m.style.setProperty("--dur", dur + "s");
+  document.body.appendChild(m); setTimeout(() => m.remove(), dur * 1000 + 200);
+}
+function corazones(n, caja) {
+  const cols = ["#e4007c", "#f06292", "#ff8fab", "#d81b60", "#f6b3c2"];
+  for (let i = 0; i < n; i++) {
+    const x = caja ? caja.left + caja.width * (.15 + Math.random() * .7) : Math.random() * innerWidth;
+    const y = caja ? caja.top + caja.height * (.3 + Math.random() * .3) : innerHeight;
+    soltar(svgCorazon(cols[i % cols.length]), "corazon", x, y,
+      (Math.random() - .5) * innerWidth * .5, -(innerHeight * (.5 + Math.random() * .5)), (Math.random() - .5) * 50, 2.2 + Math.random() * 2);
+  }
+}
+function lluviaPapelPicado(n) {
+  for (let i = 0; i < n; i++) {
+    const c = COLORES[i % 6];
+    const svg = `<svg viewBox="0 0 40 50"><path d="M0 0 H40 V42 q-5 8 -10 0 q-5 8 -10 0 q-5 8 -10 0 q-5 8 -10 0Z" fill="${c}"/><circle cx="20" cy="18" r="6" fill="#fffaf3"/></svg>`;
+    const m = document.createElement("div"); m.className = "vuela papelito"; m.innerHTML = svg;
+    m.style.left = Math.random() * innerWidth + "px"; m.style.top = "0px";
+    m.style.setProperty("--dx", (Math.random() - .5) * 200 + "px");
+    m.style.setProperty("--r", (Math.random() - .5) * 720 + "deg");
+    const dur = 3 + Math.random() * 3; m.style.setProperty("--dur", dur + "s");
+    m.style.animationDelay = Math.random() * 1.5 + "s";
+    document.body.appendChild(m); setTimeout(() => m.remove(), (dur + 1.6) * 1000);
+  }
+}
+
+function mostrarHito(n, t) {
+  $("hitoN").textContent = Number(n).toLocaleString("es-MX"); $("hitoT").textContent = t;
+  $("hito").classList.add("on"); lluviaPapelPicado(70);
+  setTimeout(() => lluviaPapelPicado(50), 1800);
+  setTimeout(() => $("hito").classList.remove("on"), 8000);
+}
+
+function animarNumero(el, de, a) {
+  const t0 = performance.now();
+  (function paso(t) {
+    const k = Math.min(1, (t - t0) / 500); el.textContent = Math.round(de + (a - de) * k);
+    if (k < 1) requestAnimationFrame(paso);
+  })(t0);
+  if (a !== de) { el.classList.add("pulso"); setTimeout(() => el.classList.remove("pulso"), 250); }
+}
+
+async function actualizar() {
+  try {
+    const e = await (await fetch("/estado", { cache: "no-store" })).json();
+    $("hora").textContent = e.hora;
+    const m = (e.lugar || "").match(/UTOPÍA\s+(.+)$/i); if (m) $("sub").textContent = m[1].toUpperCase();
+    $("post").textContent = e.ahora === 1 ? "persona en la Utopía" : "personas en la Utopía";
+    if (e.ahora !== ahoraPrev) { animarNumero($("ahora"), ahoraPrev, e.ahora); ahoraPrev = e.ahora; }
+    $("hoy").textContent = e.hoy.toLocaleString("es-MX");
+    $("cam").innerHTML = e.camara_ok ? "" : '<span class="alerta">● cámara desconectada</span>';
+    const ev = e.evento;
+    if (ev && ev.id !== ultimo) {
+      ultimo = ev.id;
+      if (!primera) {
+        if (ev.tipo === "saludo") ajoloteSaluda();
+        if (ev.tipo === "corazon") ajoloteCorazon();
+        if (ev.tipo === "hito") mostrarHito(ev.n, ev.texto);
+        decirGlobo(ev.texto);
+        hablar(ev.texto, ev.tipo);
+      }
+    }
+    primera = false;
+  } catch (err) { $("cam").innerHTML = '<span class="alerta">● sin conexión con la Jetson</span>'; }
+}
+setInterval(actualizar, 400); actualizar();
+const INVITACIONES = ['<span class="mano">👋</span> ¡Saluda a la Utopía!', '🙆 ¡Hazle un corazón al ajolote!'];
+let inv = 0; setInterval(() => { inv = (inv + 1) % INVITACIONES.length; $("invita").innerHTML = INVITACIONES[inv]; }, 5000);
+setTimeout(() => decirGlobo("¡Hola! Soy el ajolote de la Utopía. ¡Salúdame!", 6000), 800);
+
+addEventListener("keydown", (k) => {
+  const t = k.key.toLowerCase();
+  if (t === "s") fetch("/saludo", { method: "POST" });
+  if (t === "l") fetch("/llegada", { method: "POST" });
+  if (t === "c") fetch("/corazon", { method: "POST" });
+});
+</script>
+<script type="module">
+  try {
+    const { crearAjolote } = await import("/assets/ajolote3d.js");
+    window.ajolote3d = crearAjolote(document.getElementById("ajolote3d"));
+    document.body.classList.add("tres");
+  } catch (e) { console.warn("Ajolote 3D no disponible, uso el dibujo plano:", e); }
+</script>
+</body>
+</html>
