@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """La Utopía que te habla — conteo anónimo, saludo con la mano y servidor de la pantalla.
-Compatible con Python 3.6 (Jetson Nano, JetPack 4.x).
 
-    python3 contador.py --camara /dev/video0     # Jetson + Logitech (requiere jetson-inference)
-    python3 contador.py --simular                # sin cámara, para probar la pantalla
+    ~/utopia-env/bin/python contador.py --camara 0   # Orin Nano + Logitech: YOLO11n-pose TensorRT + ByteTrack
+    python3 contador.py --sim                        # sin cámara, para probar la pantalla
 
 Pantalla:  http://localhost:8080   ·   desde la laptop por USB: http://192.168.55.1:8080
 
@@ -32,6 +31,7 @@ class Estado(object):
     def __init__(self, hitos):
         self.lock = threading.Lock()
         self.ahora = self.hoy = self.entradas = self.salidas = 0
+        self.unicos = self.regresos = 0
         self.fps = 0.0
         self.camara_ok = False
         self.evento = None
@@ -48,13 +48,13 @@ class Estado(object):
     def snapshot(self):
         with self.lock:
             return {"ahora": self.ahora, "hoy": self.hoy, "entradas": self.entradas,
-                    "salidas": self.salidas, "fps": round(self.fps, 1), "camara_ok": self.camara_ok,
+                    "salidas": self.salidas, "unicos": self.unicos, "regresos": self.regresos, "fps": round(self.fps, 1), "camara_ok": self.camara_ok,
                     "evento": self.evento, "hora": time.strftime("%H:%M"), "lugar": mensajes.LUGAR}
 
     def nuevo_dia(self):
         hoy = datetime.date.today()
         if hoy != self.dia:
-            self.dia, self.hoy, self.entradas, self.salidas = hoy, 0, 0, 0
+            self.dia, self.hoy, self.entradas, self.salidas, self.regresos = hoy, 0, 0, 0, 0
             self.hitos_hechos = set()
 
 
@@ -221,72 +221,102 @@ def bucle_camara(args):
             break
 
 
-# ------------------------------------------------------------- cámara con YOLO
-def bucle_yolo(args):
-    """Detección de postura con Ultralytics YOLO (funciona en Orin Nano con JetPack reciente)."""
+# -------------------------------------- cámara con YOLO11n-pose + ByteTrack + línea
+def bucle_vision(args):
+    """Cámara real: YOLO11n-pose en TensorRT, IDs de ByteTrack y conteo por cruce de línea.
+    Cada entrada dispara el mismo evento que la tecla L (registrar_llegadas)."""
     try:
-        import cv2
-        from ultralytics import YOLO
-    except ImportError:
-        print("Falta instalar: pip install ultralytics   (ver README)")
+        import vision
+        cam = vision.Vision(args.yolo, camara=args.camara, ancho=args.ancho, alto=args.alto,
+                            imgsz=args.imgsz, umbral=args.umbral, dispositivo=args.dispositivo)
+    except ImportError as e:
+        print("Falta instalar la visión ({}). Usa ~/utopia-env (ver README) o --sim.".format(e))
         os._exit(1)
-    modelo = YOLO(args.yolo)
-    cam = int(args.camara) if str(args.camara).isdigit() else args.camara
-    cap = cv2.VideoCapture(cam, cv2.CAP_V4L2) if isinstance(cam, int) else cv2.VideoCapture(cam)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.ancho)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.alto)
-    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-    if not cap.isOpened():
-        print("No pude abrir la cámara", args.camara)
+    print("Modelo:", cam.ruta)
+    if not cam.abrir():
+        print("No pude abrir la cámara", args.camara, "→ prueba --camara /dev/video0 o usa --sim")
         os._exit(1)
-    # índices COCO de los puntos del cuerpo
-    NOM = {"nose": 0, "left_shoulder": 5, "right_shoulder": 6, "left_wrist": 9, "right_wrist": 10}
-    rast, det = Rastreador(), DetectorSaludo()
-    with ESTADO.lock:
-        ESTADO.camara_ok = True
-    t_prev = time.time()
+    linea = vision.ContadorLinea(pos=args.linea, eje=args.eje, sentido=args.sentido, margen=args.margen)
+    det = DetectorSaludo()
+    mem = ap = None
+    if args.reid != "no":
+        try:
+            import reid
+            ap = reid.Apariencia(args.reid)
+            mem = reid.Memoria(ventana=args.recordar * 60)
+            print("Re-identificación por apariencia: activada ({}, recuerda {} min)".format(args.reid, args.recordar))
+        except Exception as e:                      # sin ReID la app sigue funcionando
+            print("Re-identificación por apariencia: NO ({}). Cada entrada cuenta como visitante nuevo.".format(e))
+    esperando = []                                  # entradas cuya "¿es nuevo o regresó?" aún no se decide
+    t_prev, fallos = time.time(), 0
     while True:
-        ok, frame = cap.read()
+        ok, personas = cam.leer()
         if not ok:
+            fallos += 1
             with ESTADO.lock:
                 ESTADO.camara_ok = False
+            if fallos % 25 == 1:
+                print("La cámara no entrega imagen; reintentando…")
+            if fallos % 50 == 0:            # ~10 s sin imagen: reabrir (cable flojo, USB reiniciado)
+                cam.cerrar()
+                cam.abrir()
             time.sleep(0.2)
             continue
-        with ESTADO.lock:
-            ESTADO.camara_ok = True
-        res = modelo.predict(frame, imgsz=args.imgsz, conf=args.umbral, classes=[0], verbose=False,
-                             device=args.dispositivo)[0]
-        personas = []
-        if res.keypoints is not None and len(res.keypoints):
-            xyn = res.keypoints.xyn.cpu().numpy()
-            cf = res.keypoints.conf.cpu().numpy() if res.keypoints.conf is not None else None
-            for i in range(len(xyn)):
-                kp = {}
-                for nombre, j in NOM.items():
-                    x, y = float(xyn[i][j][0]), float(xyn[i][j][1])
-                    visible = (cf is None or cf[i][j] > 0.4) and (x > 0 or y > 0)
-                    if visible:
-                        kp[nombre] = (x, y)
-                if not kp:
-                    continue
-                if "left_shoulder" in kp and "right_shoulder" in kp:
-                    c = ((kp["left_shoulder"][0] + kp["right_shoulder"][0]) / 2, (kp["left_shoulder"][1] + kp["right_shoulder"][1]) / 2)
+        fallos = 0
+        for p in personas:
+            if p["kp"] and DET_CORAZON.actualizar(p["id"], p["kp"]):
+                registrar_corazon()
+                continue                     # un corazón no cuenta también como saludo
+            if p["brazos"] and det.actualizar(p["id"], p["brazos"]):
+                registrar_saludo()
+        if mem is not None:
+            # apariencia: hasta 6 recortes por cuadro, primero los IDs que aún no se deciden
+            buenos = mem.recortes_buenos([(p["id"], p["caja"], p["conf"]) for p in personas])
+            buenos = sorted((t for t in buenos if mem.necesita(t)), key=mem.necesita, reverse=True)[:6]
+            vecs = {}
+            if buenos:
+                h, w = cam.frame.shape[:2]
+                cajas = {p["id"]: p["caja"] for p in personas}
+                px = [(cajas[t][0] * w, cajas[t][1] * h, cajas[t][2] * w, cajas[t][3] * h) for t in buenos]
+                vecs = dict(zip(buenos, ap.vectores(cam.frame, px)))
+            mem.actualizar([p["id"] for p in personas], vecs)
+        cin, cout, _ = linea.actualizar({p["id"]: p["c"] for p in personas})
+        vivos = list(linea.tracks)
+        det.limpiar(vivos)
+        DET_CORAZON.limpiar(vivos)
+        ahora_t = time.time()
+        if mem is None:
+            registrar_llegadas(cin)          # igual que la tecla L, una vez por entrada
+        else:
+            esperando += [(tid, ahora_t) for tid in linea.entraron]
+            quedan = []
+            for tid, t0 in esperando:
+                if mem.decidido(tid):
+                    if mem.repetido(tid):
+                        with ESTADO.lock:
+                            ESTADO.regresos += 1
+                        print("[regresó] persona {} volvió: no cuenta como visitante nuevo".format(mem.persona(tid)))
+                    else:
+                        registrar_llegadas(1)
+                elif ahora_t - t0 > 3.0:     # no se alcanzó a reconocer: cuenta como nuevo
+                    registrar_llegadas(1)
                 else:
-                    c = kp.get("nose") or list(kp.values())[0]
-                brazos = []
-                if "left_shoulder" in kp and "right_shoulder" in kp:
-                    ancho = abs(kp["left_shoulder"][0] - kp["right_shoulder"][0])
-                    for lado in ("left", "right"):
-                        if lado + "_wrist" in kp:
-                            brazos.append((kp[lado + "_wrist"], kp[lado + "_shoulder"], ancho))
-                personas.append({"c": c, "brazos": brazos, "kp": kp})
-        procesar(rast, det, personas, args)
-        if args.ver:
-            cv2.imshow("Utopia - deteccion", res.plot())
-            cv2.waitKey(1)
+                    quedan.append((tid, t0))
+            esperando = quedan
         dt, t_prev = time.time() - t_prev, time.time()
         with ESTADO.lock:
+            ESTADO.camara_ok = True
+            ESTADO.entradas += cin
+            ESTADO.salidas += cout
+            ESTADO.unicos = mem.unicos if mem is not None else linea.unicos
+            ESTADO.ahora = max(0, args.inicial + ESTADO.entradas - ESTADO.salidas)
             ESTADO.fps = 0.9 * ESTADO.fps + 0.1 * (1.0 / dt if dt > 0 else 0)
+            texto = "aforo {}  entradas {}  salidas {}  en cuadro {}  {:.0f} fps".format(
+                ESTADO.ahora, ESTADO.entradas, ESTADO.salidas, linea.visibles(), ESTADO.fps)
+        if cin or cout:
+            print("[línea] +{} / -{}  → {}".format(cin, cout, texto))
+        if args.ver:
+            cam.mostrar(linea, texto)
 
 
 # ------------------------------------------------------------------ simulación
@@ -352,6 +382,9 @@ class Manejador(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.startswith("/llegada"):
             registrar_llegadas(1)
+            with ESTADO.lock:               # con cámara, el aforo es entradas − salidas: la tecla L es una entrada
+                ESTADO.entradas += 1
+                ESTADO.ahora += 1           # ya, para que la bienvenida diga el número correcto
         elif self.path.startswith("/saludo"):
             registrar_saludo()
         elif self.path.startswith("/corazon"):
@@ -379,26 +412,39 @@ class Servidor(socketserver.ThreadingMixIn, HTTPServer):
 def main():
     global ESTADO
     ap = argparse.ArgumentParser(description="La Utopía que te habla")
-    ap.add_argument("--simular", action="store_true")
+    ap.add_argument("--sim", "--simular", dest="simular", action="store_true",
+                    help="sin cámara: gente simulada (tecla L = llegada)")
     ap.add_argument("--camara", default="0", help="índice (0) o ruta de la cámara")
     ap.add_argument("--motor", choices=["yolo", "jetson"], default="yolo",
                     help="yolo: Ultralytics (recomendado en Orin Nano) · jetson: jetson-inference")
-    ap.add_argument("--yolo", default="yolo11n-pose.pt", help="modelo YOLO de postura (.pt o .engine)")
-    ap.add_argument("--imgsz", type=int, default=416)
+    ap.add_argument("--yolo", default="yolo11n-pose-960.engine",
+                    help="modelo YOLO de postura; se busca también en modelos/ (.engine TensorRT o .pt)")
+    ap.add_argument("--imgsz", type=int, default=960, help="debe coincidir con el tamaño del .engine")
     ap.add_argument("--dispositivo", default=None, help="0 = GPU, cpu = CPU (por defecto: automático)")
-    ap.add_argument("--ancho", type=int, default=640)
-    ap.add_argument("--alto", type=int, default=480)
+    ap.add_argument("--ancho", type=int, default=1280, help="resolución de captura de la cámara")
+    ap.add_argument("--alto", type=int, default=720)
     ap.add_argument("--modelo", default="resnet18-body")
     ap.add_argument("--umbral", type=float, default=0.35)
-    ap.add_argument("--modo", choices=["cuadro", "linea"], default="cuadro")
-    ap.add_argument("--linea", type=float, default=0.5)
-    ap.add_argument("--sentido", type=int, choices=[1, -1], default=1)
+    ap.add_argument("--modo", choices=["cuadro", "linea"], default="cuadro",
+                    help="solo para --sim y --motor jetson; con YOLO siempre se cuenta por línea")
+    ap.add_argument("--linea", type=float, default=0.5, help="posición de la línea virtual (0-1)")
+    ap.add_argument("--eje", choices=["x", "y"], default="x",
+                    help="x: línea vertical (gente cruza de lado) · y: línea horizontal (hacia/desde la cámara)")
+    ap.add_argument("--sentido", type=int, choices=[1, -1], default=1,
+                    help="1: entrar = ir hacia la derecha/abajo · -1: hacia la izquierda/arriba")
+    ap.add_argument("--reid", default="osnet_x1_0_msmt17.pt",
+                    help="re-identificación por apariencia (ropa/silueta, no cara) para no contar dos veces "
+                         "a quien sale y regresa; 'no' la apaga")
+    ap.add_argument("--recordar", type=float, default=10, help="minutos que se recuerda a quien salió")
+    ap.add_argument("--margen", type=float, default=0.03,
+                    help="un cruce se confirma al alejarse esto de la línea (o tras unos cuadros del otro lado)")
     ap.add_argument("--inicial", type=int, default=0)
     ap.add_argument("--hitos", default="50,100,250,500,1000,2000,5000")
     ap.add_argument("--intervalo", type=float, default=7.0, help="segundos mínimos entre bienvenidas")
     ap.add_argument("--invitar", type=float, default=40.0, help="si hay gente y nada pasa en N s, invita a saludar (0 = nunca)")
     ap.add_argument("--puerto", type=int, default=8080)
-    ap.add_argument("--ver", action="store_true", help="ventana con el esqueleto detectado (pruebas)")
+    ap.add_argument("--ver", "--debug", dest="ver", action="store_true",
+                    help="debug: ventana con cajas, IDs y la línea (no se graba nada)")
     args = ap.parse_args()
 
     ESTADO = Estado([int(x) for x in args.hitos.split(",") if x.strip()])
@@ -406,7 +452,7 @@ def main():
     if args.simular:
         fuente = bucle_simulado
     else:
-        fuente = bucle_yolo if args.motor == "yolo" else bucle_camara
+        fuente = bucle_vision if args.motor == "yolo" else bucle_camara
         if args.motor == "jetson" and not str(args.camara).startswith(("/dev", "csi")):
             args.camara = "/dev/video" + str(args.camara)
     threading.Thread(target=fuente, args=(args,), daemon=True).start()

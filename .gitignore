@@ -1,0 +1,7 @@
+__pycache__/
+audio_cache/
+# modelos: el .engine depende de cada Jetson; se generan con `yolo export` (ver README)
+modelos/
+*.engine
+*.onnx
+*.pt

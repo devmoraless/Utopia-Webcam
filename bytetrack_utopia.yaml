@@ -1,0 +1,9 @@
+# ByteTrack para la pantalla de la Utopía (cámara fija a ~15 fps).
+# Ajustado con videos anotados de MOTChallenge (MOT16 y MOT20, cámara fija): ver evaluar.py
+tracker_type: bytetrack
+track_high_thresh: 0.35   # detecciones "seguras" (primera ronda de asociación)
+track_low_thresh: 0.1     # detecciones débiles que solo continúan pistas existentes (gente medio tapada)
+new_track_thresh: 0.35    # confianza mínima para crear un ID nuevo
+track_buffer: 60          # ~4 s a 15 fps: aguanta que alguien quede tapado sin cambiarle el ID
+match_thresh: 0.9         # más permisivo al asociar: menos IDs nuevos por movimientos bruscos
+fuse_score: False         # asociar solo por posición: con fuse_score=True había más IDs partidos
