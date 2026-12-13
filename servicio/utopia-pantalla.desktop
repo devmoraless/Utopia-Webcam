@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=UTOPÍA pantalla
+Comment=Abre la pantalla de la Utopía al iniciar sesión
+Exec=/home/crismolina/Downloads/utopia-habla/servicio/abrir_pantalla.sh
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=5

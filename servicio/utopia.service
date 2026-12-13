@@ -1,0 +1,16 @@
+[Unit]
+Description=UTOPÍA te saluda (cámara + pantalla en http://localhost:8091)
+After=default.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Downloads/utopia-habla
+# Claves opcionales (ELEVENLABS_API_KEY, ANTHROPIC_API_KEY, UTOPIA_NOMBRE...), una por línea: CLAVE=valor
+EnvironmentFile=-%h/.config/utopia.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/utopia-env/bin/python -u contador.py --camara 0 --puerto 8091
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

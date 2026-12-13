@@ -147,6 +147,16 @@ cd ~/utopia-habla && D=~/datasets-mot
     --modelo modelos/yolo11n-pose-960.engine --imgsz 960 --alto-min 0.2
 ```
 
+## Arranque automático al prender la Jetson
+```bash
+~/Downloads/utopia-habla/servicio/instalar.sh
+```
+- Instala `utopia.service` como servicio de usuario (sin sudo): arranca al prender la Jetson aunque nadie inicie sesión, y si se cae se reinicia solo en 5 s. Usa el puerto **8091** (en esta Jetson el 8080 ya lo ocupa otro programa).
+- Al iniciar sesión en el escritorio se abre la pantalla en Firefox a pantalla completa (`servicio/abrir_pantalla.sh`). Para salir: **Alt+F4**.
+- Para que la sesión entre sola sin pedir contraseña, activen el inicio de sesión automático (Configuración → Usuarios → Inicio de sesión automático).
+- Claves opcionales en `~/.config/utopia.env` (una por línea, `ELEVENLABS_API_KEY=...`).
+- Ver estado: `systemctl --user status utopia` · registro: `journalctl --user -u utopia -f` · detener: `systemctl --user stop utopia` · quitar: `systemctl --user disable --now utopia`.
+
 ## 4. La pantalla
 - En la Jetson: `hostname -I` para ver su IP. Desde la laptop (misma red, o cable USB → normalmente 192.168.55.1): **http://IP-DE-LA-JETSON:8080**
 - **F11** para pantalla completa y clic en **"Activar voz"** (el navegador exige un clic).
